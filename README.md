@@ -63,6 +63,21 @@ Emoji picker           |  Mutliple Emoji queueing
 | `Ctrl + U` | Clear queue |
 | `Esc` | Paste queue and close |
 | `Ctrl + Q` or `Shift + Esc` | Close without pasting |
+| `Ctrl + Shift + Q` | Terminate background process |
+
+---
+
+## CLI Options
+
+| Flag | Description |
+|---|---|
+| `--toggle` | Toggle picker visibility (default action) |
+| `--show` | Show picker window |
+| `--hide` | Hide picker window |
+| `-d`, `--daemon` | Start in background (hidden) for instant popups |
+| `-q`, `--quit` | Stop running background daemon |
+| `--once` | Run standalone once without background daemon |
+| `-h`, `--help` | Show help message |
 
 ---
 
@@ -70,7 +85,7 @@ Emoji picker           |  Mutliple Emoji queueing
 
 Runtime dependencies:
 
-- Qt6
+- Qt6 (Base, Declarative, Network)
 - `wl-clipboard` (`wl-copy`)
 - `ydotool`
 
@@ -108,28 +123,26 @@ Example cache entry:
 
 ---
 
-## Building
+## Building & Installing
+
+Run the build script to compile and install to `~/.local/bin` (no `sudo` required):
 
 ```bash
-git clone https://github.com/qtov/emoji-picker
-cd emoji-picker
-
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+./build.sh
 ```
 
----
-
-## Install
+Or manually:
 
 ```bash
-sudo cmake --install build
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=~/.local
+cmake --build build -j
+cmake --install build
 ```
 
 The binary will be installed to:
 
 ```
-/usr/local/bin/emoji-picker
+~/.local/bin/emoji-picker
 ```
 
 ---
@@ -155,15 +168,22 @@ Location: `~/.local/share/applications/emoji-picker.desktop`
 [Desktop Entry]
 Type=Application
 Name=Emoji Picker
-Exec=emoji-picker
+Exec=emoji-picker --toggle
 Icon=face-smile
 Terminal=false
+StartupNotify=false
 Categories=Utility;
 ```
 
 After which, update kde app list:
 
-`update-desktop-database ~/.local/share/applications`
+```bash
+update-desktop-database ~/.local/share/applications
+```
+
+### Autostart (Optional)
+
+To have the picker ready instantly even on the very first keystroke after booting, add `emoji-picker --daemon` to KDE Autostart (System Settings -> Autostart) or copy a `.desktop` file to `~/.config/autostart/`.
 
 
 ---

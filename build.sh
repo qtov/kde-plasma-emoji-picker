@@ -1,5 +1,8 @@
 #!/bin/sh
+set -e
 
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
+PREFIX="${CMAKE_INSTALL_PREFIX:-$HOME/.local}"
+
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX"
 cmake --build build -j
-sudo cmake --install build
+cmake --install build

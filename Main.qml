@@ -7,7 +7,7 @@ Window {
     id: root
     width: 520
     height: 640
-    visible: true
+    visible: false
     title: "Emoji"
     flags: Qt.Tool | Qt.FramelessWindowHint
     color: "#111111"
@@ -24,13 +24,8 @@ Window {
     readonly property bool haveWlCopy: Sys.haveWlCopy
     readonly property bool haveYdotool: Sys.haveYdotool
 
-    property string prevWinId: ""
     property string queued: ""
     property bool allowAutoClose: false
-
-    function activatePrevWindowBestEffort() {
-        if (haveKdotool && prevWinId) Sys.run("kdotool windowactivate " + prevWinId + " >/dev/null 2>&1 || true")
-    }
 
     function queueEmoji(emoji) {
         if (emoji) queued += emoji
@@ -40,56 +35,91 @@ Window {
         if (queued.length > 0) queued = Sys.popLastGrapheme(queued)
     }
 
-    function pasteQueueAndQuit() {
-        if (queued.length === 0) { Qt.quit(); return }
+    function showPicker() {
+        allowAutoClose = false
+        queued = ""
+        search.text = ""
+        EmojiModel.setFilter("")
+        list.currentIndex = 0
+        Sys.capturePrevWindowAsync()
+        Sys.positionOnActiveScreen(root)
+        root.visible = true
+        root.raise()
+        root.requestActivate()
+        search.forceActiveFocus()
+    }
 
-        if (haveWlCopy) {
-            Sys.run("printf '%s' " + Sys.shellQuote(queued) + " | wl-copy")
-        }
-
+    function hidePicker() {
+        allowAutoClose = false
         root.visible = false
-        activatePrevWindowBestEffort()
-
-        if (haveYdotool) {
-            Sys.run("ydotool key 29:1 47:1 47:0 29:0 >/dev/null 2>&1 || true")
+        queued = ""
+        search.text = ""
+        EmojiModel.setFilter("")
+        list.currentIndex = 0
+        if (Sys.isSingleShot) {
+            Qt.quit()
         }
+    }
 
-        Qt.quit()
+    function pasteQueueAndClose() {
+        if (queued.length > 0) {
+            root.visible = false
+            Sys.pasteQueue(queued)
+        }
+        hidePicker()
+    }
+
+    onActiveChanged: {
+        if (root.active) {
+            allowAutoClose = true
+            search.forceActiveFocus()
+        } else if (allowAutoClose && root.visible) {
+            focusLostTimer.restart()
+        }
     }
 
     Timer {
         id: focusLostTimer
         interval: 80
-        onTriggered: if (root.visible && allowAutoClose && root.activeFocusItem === null) Qt.quit()
+        onTriggered: {
+            if (root.visible && allowAutoClose && !root.active) {
+                hidePicker()
+            }
+        }
     }
 
-    onActiveFocusItemChanged: if (allowAutoClose && root.visible) focusLostTimer.restart()
-    onVisibleChanged: if (!root.visible) allowAutoClose = false
+    Connections {
+        target: Sys
+        function onShowRequested() { root.showPicker() }
+        function onHideRequested() { root.hidePicker() }
+        function onToggleRequested() {
+            if (root.visible) root.hidePicker()
+            else root.showPicker()
+        }
+    }
 
     Component.onCompleted: {
-        allowAutoClose = true
-        search.forceActiveFocus()
-        if (haveKdotool) initTimer.start()
-    }
-
-    Timer {
-        id: initTimer
-        interval: 0
-        onTriggered: prevWinId = Sys.runCapture("kdotool getactivewindow 2>/dev/null || true")
+        if (!Sys.isDaemonOnly) {
+            root.showPicker()
+        }
     }
 
     Item {
         anchors.fill: parent
         focus: true
         Keys.onPressed: function(ev) {
-            if (ev.key === Qt.Key_Q && (ev.modifiers & Qt.ControlModifier)) Qt.quit()
+            if (ev.key === Qt.Key_Q && (ev.modifiers & Qt.ControlModifier)) {
+                if (ev.modifiers & Qt.ShiftModifier) Qt.quit()
+                else hidePicker()
+                ev.accepted = true
+            }
             if (ev.key === Qt.Key_Escape) {
-                if ((ev.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0) Qt.quit()
-                else pasteQueueAndQuit()
+                if ((ev.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0) hidePicker()
+                else pasteQueueAndClose()
                 ev.accepted = true
             }
             if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
-                if (list.currentIndex >= 0) queueEmoji(EmojiModel.data(EmojiModel.index(list.currentIndex, 0), 257))
+                if (list.currentIndex >= 0 && list.count > 0) queueEmoji(EmojiModel.getEmoji(list.currentIndex))
                 ev.accepted = true
             }
             if (ev.key === Qt.Key_Backspace) { popEmoji(); ev.accepted = true }
@@ -108,6 +138,7 @@ Window {
                 radius: 12; color: "#1c1c1c"; border.color: "#2a2a2a"
                 TextField {
                     id: search
+                    focus: true
                     width: parent.width
                     placeholderText: "Search..."
                     font.pixelSize: pxMd; color: "white"
@@ -142,22 +173,31 @@ Window {
                 delegate: Rectangle {
                     width: list.width; height: hRow; radius: 8
                     color: (index === list.currentIndex) ? "#2a2a2a" : "transparent"
-                    property string label: {
-                        var parts = ("" + model.line).split(/\s+/)
-                        if (parts.length < 2) return ""
-                        var sc = parts[1], tags = []
-                        for (var i = 2; i < parts.length && tags.length < 2; i++) tags.push(parts[i])
-                        return tags.length ? (sc + "  " + tags.join(" ")) : sc
-                    }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: list.currentIndex = index
                         onDoubleClicked: queueEmoji(model.emoji)
                     }
-                    RowLayout {
-                        anchors.fill: parent; anchors.margins: 10; spacing: 10
-                        Text { text: model.emoji; font.pixelSize: pxLg; color: "white"; Layout.preferredWidth: pxLg * 2 }
-                        Text { text: label; font.pixelSize: pxMd; color: "white"; elide: Text.ElideRight; Layout.fillWidth: true }
+                    Text {
+                        id: emojiTxt
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: pxLg * 2
+                        text: model.emoji
+                        font.pixelSize: pxLg
+                        color: "white"
+                    }
+                    Text {
+                        anchors.left: emojiTxt.right
+                        anchors.leftMargin: 10
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: model.label
+                        font.pixelSize: pxMd
+                        color: "white"
+                        elide: Text.ElideRight
                     }
                 }
             }
